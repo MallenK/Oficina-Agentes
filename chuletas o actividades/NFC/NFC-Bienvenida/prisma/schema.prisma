@@ -1,0 +1,94 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+// Supabase (Postgres) soporta claves foráneas nativas, así que Prisma usa el
+// relationMode por defecto ("foreignKeys"). directUrl se usa solo para migraciones
+// (conexión directa, puerto 5432); url es la conexión pooled vía PgBouncer (puerto 6543),
+// pensada para el patrón de muchas conexiones cortas típico de funciones serverless.
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum EventType {
+  arrival
+  departure
+}
+
+model User {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(100)
+  deviceToken String   @unique @map("device_token") @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  arrivalEvents ArrivalEvent[]
+  sentNotes     Note[]         @relation("SentNotes")
+  receivedNotes Note[]         @relation("ReceivedNotes")
+  shoppingItems ShoppingItem[]
+  tasksAdded    Task[]         @relation("TaskAddedBy")
+  tasksAssigned Task[]         @relation("TaskAssignedTo")
+
+  @@map("users")
+}
+
+model ArrivalEvent {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  tagId     String    @map("tag_id") @db.VarChar(100)
+  eventType EventType @map("event_type")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("arrival_events")
+}
+
+model Note {
+  id         Int       @id @default(autoincrement())
+  fromUserId Int       @map("from_user_id")
+  toUserId   Int?      @map("to_user_id")
+  message    String    @db.Text
+  readAt     DateTime? @map("read_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  fromUser User  @relation("SentNotes", fields: [fromUserId], references: [id])
+  toUser   User? @relation("ReceivedNotes", fields: [toUserId], references: [id])
+
+  @@index([fromUserId])
+  @@index([toUserId])
+  @@map("notes")
+}
+
+model ShoppingItem {
+  id            Int      @id @default(autoincrement())
+  item          String   @db.VarChar(255)
+  quantity      Int      @default(1)
+  addedByUserId Int      @map("added_by_user_id")
+  checked       Boolean  @default(false)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  addedBy User @relation(fields: [addedByUserId], references: [id])
+
+  @@index([addedByUserId])
+  @@map("shopping_items")
+}
+
+model Task {
+  id               Int      @id @default(autoincrement())
+  title            String   @db.VarChar(255)
+  addedByUserId    Int      @map("added_by_user_id")
+  assignedToUserId Int?     @map("assigned_to_user_id")
+  completed        Boolean  @default(false)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  addedBy    User  @relation("TaskAddedBy", fields: [addedByUserId], references: [id])
+  assignedTo User? @relation("TaskAssignedTo", fields: [assignedToUserId], references: [id])
+
+  @@index([addedByUserId])
+  @@index([assignedToUserId])
+  @@map("tasks")
+}
